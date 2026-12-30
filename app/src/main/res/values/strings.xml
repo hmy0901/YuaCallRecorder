@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YuaCallRecorder</string>
+    <string name="nls_service_label">YuaCallRecorder 通話候選通知偵測（選用）</string>
+    <string name="recording_channel_name">錄音診斷狀態</string>
+    <string name="recording_channel_desc">持續顯示錄音來源、狀態與立即停止操作，未驗證雙向原始音訊。</string>
+    <string name="candidate_channel_name">疑似 LINE 通話提示</string>
+    <string name="candidate_channel_desc">當符合指定規則的通話候選通知出現時，提醒您手動點擊進入授權流程。</string>
+    <string name="update_channel_name">版本更新通知</string>
+    <string name="update_channel_desc">非錄音期間提醒有新版本可供手動下載與確認安裝。</string>
+</resources>

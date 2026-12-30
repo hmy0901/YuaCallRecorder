@@ -1,0 +1,32 @@
+# Gradle & Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+*.log
+
+# Keystores & secrets (never commit)
+*.jks
+*.keystore
+signing.properties
+keystore.properties
+*.pem
+*.p12
+
+# Local outputs / generated APKs (kept locally, not committed)
+dist/
+*.apk
+*.aab
+
+# Kotlin / Java
+*.class
+.kotlin/
+
+# OS / Temp
+*.tmp
+*.swp
+*~
+Thumbs.db
