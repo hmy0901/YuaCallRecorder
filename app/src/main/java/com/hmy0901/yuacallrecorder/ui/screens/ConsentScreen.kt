@@ -31,17 +31,22 @@ fun ConsentScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("開始使用前", style = MaterialTheme.typography.headlineMedium)
+        Text("首次使用設定", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "請閱讀並確認以下事項。前三項皆為必要條件；NLS 為選擇性功能。",
+            "此為一次性 App 設定精靈；必要的 Android 系統權限仍須依各功能要求逐項授權，不能由此略過。",
             style = MaterialTheme.typography.bodyLarge
         )
         UnverifiedAudioBanner()
+        Text(
+            "加入指定對象規則 ≠ 對方同意。每次通話仍須在開始擷取前，取得通話各方適當同意。",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.error
+        )
         ConsentCheckRow(
             checked = consent.legalConsentAccepted,
-            text = "我已了解並會遵守所在地法規，且負責在開始前取得通話各方適當同意。",
+            text = "我已了解並會遵守所在地法規，且負責在每次開始前取得通話各方適當同意。",
             onCheckedChange = {
                 onConsentChanged(consent.copy(legalConsentAccepted = it))
             }
@@ -55,19 +60,25 @@ fun ConsentScreen(
         )
         ConsentCheckRow(
             checked = consent.unverifiedDualAudioAcknowledged,
-            text = "我了解目前「未驗證雙向原始音訊」，且 App 不會隱藏錄音狀態。",
+            text = "我了解目前未驗證雙向數位音訊，且 App 不會隱藏錄音狀態。",
             onCheckedChange = {
                 onConsentChanged(consent.copy(unverifiedDualAudioAcknowledged = it))
             }
         )
+
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Text("選用：NLS 候選監聽", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "通知存取權只在本機比對候選並可顯示提醒；它不會啟動錄音，也不會啟動麥克風或 MediaProjection 前景服務。",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 ConsentCheckRow(
                     checked = consent.nlsOptInEnabled,
-                    text = "（選擇性）我了解通知存取權（NLS）僅供本機比對 LINE 通話候選；只會以提示通知等待我手動點擊開始，絕不在背景靜默啟動。",
+                    text = "我選擇啟用本機 NLS 候選提醒；提醒不會自動開始錄音。",
                     onCheckedChange = {
                         onConsentChanged(
                             consent.copy(
@@ -79,16 +90,30 @@ fun ConsentScreen(
                 )
             }
         }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("可見投影待命", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "待命只保留 Android 投影授權、零音訊採集；開始診斷錄音時仍須確認本次通話同意，並由系統提供可見狀態。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
         Button(
             onClick = onContinue,
             enabled = consent.canProceedToApp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("進入 App")
+            Text("完成設定並進入 App")
         }
         if (!consent.canProceedToApp) {
             Text(
-                "請先勾選前三項必要確認。",
+                "請完成三項必要確認；可選 NLS 不影響設定完成。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )

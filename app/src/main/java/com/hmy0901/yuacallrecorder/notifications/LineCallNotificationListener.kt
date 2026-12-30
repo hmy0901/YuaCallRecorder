@@ -17,6 +17,7 @@ import com.hmy0901.yuacallrecorder.MainActivity
 import com.hmy0901.yuacallrecorder.R
 import com.hmy0901.yuacallrecorder.model.CallDirection
 import com.hmy0901.yuacallrecorder.model.CandidateConfidence
+import com.hmy0901.yuacallrecorder.model.NlsReasonCode
 import com.hmy0901.yuacallrecorder.rules.CallNotificationMatcher
 import com.hmy0901.yuacallrecorder.rules.ContactRuleStore
 
@@ -24,34 +25,87 @@ class LineCallNotificationListener : NotificationListenerService() {
     private val matcher = CallNotificationMatcher()
     private val ruleStore by lazy { ContactRuleStore(applicationContext) }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val sourcePackage = sbn.packageName
-        if (!matcher.acceptsPackage(sourcePackage)) return
-        if (!isCandidatePromptEnabled(this)) return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        val manager = getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) return
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        NlsDiagnostics.setListenerConnected(true)
+    }
 
+    override fun onListenerDisconnected() {
+        NlsDiagnostics.setListenerConnected(false)
+        super.onListenerDisconnected()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
         try {
+            val sourcePackage = sbn.packageName
+            if (!matcher.acceptsPackage(sourcePackage)) {
+                NlsDiagnostics.record(this, NlsReasonCode.IGNORED_NOT_LINE)
+                return
+            }
+            if (!isCandidatePromptEnabled(this)) {
+                NlsDiagnostics.record(this, NlsReasonCode.PROMPT_DISABLED)
+                return
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                NlsDiagnostics.record(this, NlsReasonCode.NO_POST_NOTIF_PERM)
+                return
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            if (!manager.areNotificationsEnabled()) {
+                NlsDiagnostics.record(this, NlsReasonCode.APP_NOTIFICATIONS_DISABLED)
+                return
+            }
+            if (!NlsDiagnostics.isCandidateChannelEnabled(this)) {
+                NlsDiagnostics.record(this, NlsReasonCode.CHANNEL_BLOCKED)
+                return
+            }
+
             val notification = sbn.notification
-            if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+            if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) {
+                NlsDiagnostics.record(this, NlsReasonCode.GROUP_SUMMARY)
+                return
+            }
             val isCallCategory = notification.category == Notification.CATEGORY_CALL
-            val extras = notification.extras ?: return
+            val extras = notification.extras
+            if (extras == null) {
+                NlsDiagnostics.record(this, NlsReasonCode.MISSING_EXTRAS)
+                return
+            }
             val isCallStyle = extras.getString(Notification.EXTRA_TEMPLATE) == Notification.CallStyle::class.java.name
-            if (!isCallCategory && !isCallStyle) return
+            if (!isCallCategory && !isCallStyle) {
+                NlsDiagnostics.record(this, NlsReasonCode.MISSING_CALL_CATEGORY)
+                return
+            }
 
             // Call direction uses the public CallStyle signal. Ongoing can mean either direction.
-            if (!isCallStyle || Build.VERSION.SDK_INT < 34) return
+            if (!isCallStyle) {
+                NlsDiagnostics.record(this, NlsReasonCode.NOT_CALL_STYLE)
+                return
+            }
+            if (Build.VERSION.SDK_INT < 34) {
+                NlsDiagnostics.record(this, NlsReasonCode.UNSUPPORTED_API_LEVEL)
+                return
+            }
             val callType = extras.getInt(Notification.EXTRA_CALL_TYPE)
-            if (callType != Notification.CallStyle.CALL_TYPE_INCOMING) return
+            if (callType != Notification.CallStyle.CALL_TYPE_INCOMING) {
+                NlsDiagnostics.record(this, NlsReasonCode.NOT_INCOMING_CALL_TYPE)
+                return
+            }
 
-            val caller = extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java) ?: return
+            val caller = extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)
+            if (caller == null) {
+                NlsDiagnostics.record(this, NlsReasonCode.MISSING_CALL_PERSON)
+                return
+            }
             val people = extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST, Person::class.java).orEmpty()
             val alias = caller.name?.toString()
             val key = caller.key
-            if (people.size > 1 || people.any { it.key != key || it.name?.toString() != alias }) return
+            if (people.size > 1 || people.any { it.key != key || it.name?.toString() != alias }) {
+                NlsDiagnostics.record(this, NlsReasonCode.AMBIGUOUS_PEOPLE)
+                return
+            }
             val candidate = matcher.match(
                 packageName = sourcePackage,
                 observedAtElapsedMs = SystemClock.elapsedRealtime(),
@@ -62,12 +116,26 @@ class LineCallNotificationListener : NotificationListenerService() {
                 alias = alias,
                 personKey = key
             )
+            if (candidate == null) {
+                NlsDiagnostics.record(this, NlsReasonCode.NO_EXACT_RULE)
+                return
+            }
             // This listener only posts an activity prompt. A user must open it to start any consent flow.
-            if (candidate?.confidence == CandidateConfidence.EXACT_USER_CONFIRMED_ALIAS) {
-                postPrompt(manager)
+            when {
+                candidate.confidence == CandidateConfidence.EXACT_USER_CONFIRMED_ALIAS -> {
+                    postPrompt(manager)
+                    NlsDiagnostics.record(this, NlsReasonCode.RULE_MATCHED_POSTED)
+                }
+                candidate.reasonCode == "MULTIPLE_RULES" ->
+                    NlsDiagnostics.record(this, NlsReasonCode.AMBIGUOUS_RULE_MATCH)
+                candidate.reasonCode == "DIRECTION_DISABLED" ->
+                    NlsDiagnostics.record(this, NlsReasonCode.DIRECTION_DISABLED)
+                candidate.reasonCode == "MISSING_OR_MASKED_IDENTITY" ->
+                    NlsDiagnostics.record(this, NlsReasonCode.MASKED_OR_MISSING_IDENTITY)
+                else -> NlsDiagnostics.record(this, NlsReasonCode.NO_EXACT_RULE)
             }
         } catch (_: Exception) {
-            // Malformed notification data, unreadable rules, or revoked permissions suppress the prompt.
+            NlsDiagnostics.record(this, NlsReasonCode.PROCESSING_ERROR)
         }
     }
 

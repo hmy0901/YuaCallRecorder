@@ -1,80 +1,67 @@
-# YuaCallRecorder v0.1.0-alpha.1 建置與發布報告
+# YuaCallRecorder v0.1.0-alpha.2 建置與發布報告
 
 - **專案名稱**：YuaCallRecorder（`com.hmy0901.yuacallrecorder`）
-- **版本資訊**：`versionName = "0.1.0-alpha.1"`、`versionCode = 10001`（`v0.1.0-alpha.1` Prerelease）
-- **授權條款**：`AGPL-3.0-only`（完整 SPDX 授權文本位於 [LICENSE](../LICENSE)）
+- **版本資訊**：`versionName = "0.1.0-alpha.2"`、`versionCode = 10002`（Prerelease，沿用 Alpha.1 正式簽章支援原地 OTA 升級）
+- **授權條款**：`AGPL-3.0-only`（詳見 [LICENSE](../LICENSE)）
 - **建置日期**：2026-12-30
-- **與官方無關聲明**：本專案與 LINE 官方（LY Corporation）無任何關聯。
+- **與官方無關聲明**：本專案與 LINE 官方（LY Corporation）及三星官方無任何關聯。
 
 ---
 
-## 1. 驗收狀態總表
+## 1. 分項驗收狀態表
 
 | 驗收項目 | 狀態 | 說明 |
 | :--- | :---: | :--- |
-| 正式簽章 Release APK | **已通過** | RSA-4096 V2 簽章驗證通過，非 debuggable，universal ABI。 |
-| 單元測試 | **已通過** | **103 / 103 通過**（0 失敗、0 錯誤、0 略過）。 |
-| Lint 靜態分析 | **已通過** | `0 Fatal`、`0 Error`、`24 Warning`。 |
-| Instrumentation 測試編譯 | **已通過** | `compileDebugAndroidTestKotlin` 編譯通過（無實機未執行）。 |
-| App 內 GitHub Release OTA | **程式碼與 Mock 測試通過** | 實機下載、未知來源權限與原地升級 **待驗證**。 |
-| 公開前歷史安全掃描 | **已通過** | 真實機密 **0 筆**；已依使用者確認自去識別化樹建立單一公開初始提交，本機開發歷史完整保留於本地。 |
-| S25 Ultra 實機驗證 | **待驗證** | 無連接實機。 |
-| LINE 雙向原始數位錄音 | **待驗證** | 受 Android 14–16 平台限制高度影響，不得宣稱已完成。 |
-| 指定對象全自動錄音 | **待驗證（受平台限制）** | 僅支援點擊提示通知後由使用者手動確認與授權。 |
+| 一般媒體錄音（控制組） | 初步實測（Alpha.1 回報正常） | Alpha.2 改進後待 `Q1` 複驗 |
+| LINE 本地聲 | **待實機驗證** | `Q3` / `Q4` |
+| LINE 遠端聲 | **待實機驗證** | `Q3` / `Q4`（路線 A 框架層 `BLOCKED`） |
+| 真正雙向數位錄音（Level 1） | **待驗證 / 平台阻斷** | 需通過三道防偽關卡（耳機隔離、雙軌歸屬、通話無損） |
+| 擴音聲學耦合（Level 3） | **待實機驗證** | 不得冒充 Level 1 |
+| 三星原廠螢幕錄影可錄雙方 | 初步實測（使用者回報） | 尚未完成音源/路由/原始 MP4 音軌分析（`Q2`） |
+| 三星影片單檔匯入提取（路線 C） | **`IMPLEMENTABLE_UNVERIFIED`** | 程式碼與 20 項單元測試通過，待 S25 Ultra 原始 MP4 驗收（`Q7`） |
+| 指定來電／去電識別 | **待實機驗證** | 公開 `CallStyle` 僅能可靠判 incoming；已補零 PII 匿名原因碼計數（`Q5`） |
+| 當次雙方同意後觸發 | **已實作（未實機）** | 明確區分「指定對象規則 ≠ 對方同意」，禁止背景靜默啟動 |
+| 可見零採集待命（路線 D） | **`IMPLEMENTABLE_UNVERIFIED`** | AOSP 內部可行非公開承諾，待 S25 Ultra 鎖屏/晶片/>5 分鐘實測（`Q6`） |
+| 減少重複授權視窗 | **已實作（未實機）** | 僅在同一存活投影有效期間免重跳，撤銷/鎖屏後必重新授權 |
+| Alpha.1 → Alpha.2 原地 OTA 升級 | **待實機驗證** | 同套件名、同 RSA-4096 簽章 pin、版號 `10002 > 10001`；GitHub API 已驗證 |
 
 ---
 
-## 2. 單元測試明細（103 / 103 通過）
+## 2. 單元測試明細（135 / 135 通過）
 
 | 測試類別 | 測試數 | 失敗 | 錯誤 | 略過 |
 | :--- | :---: | :---: | :---: | :---: |
+| `AnonymousDiagnosticsExporterTest` | 2 | 0 | 0 | 0 |
 | `PcmSignalAnalyzerTest` | 11 | 0 | 0 | 0 |
+| `StandbySessionPolicyTest` | 8 | 0 | 0 | 0 |
 | `WavTrackWriterTest` | 5 | 0 | 0 | 0 |
+| `NlsDiagnosticsLogicTest` | 2 | 0 | 0 | 0 |
 | `CallNotificationMatcherTest` | 9 | 0 | 0 | 0 |
 | `ContactRuleStoreTest` | 7 | 0 | 0 | 0 |
+| `ImportedRecordingStoreTest` | 12 | 0 | 0 | 0 |
 | `RecordingRepositoryTest` | 8 | 0 | 0 | 0 |
+| `SamsungVideoAudioImporterTest` | 8 | 0 | 0 | 0 |
+| `GitHubReleaseClientTest` | 12 | 0 | 0 | 0 |
+| `ReleaseSelectorTest` | 6 | 0 | 0 | 0 |
+| `SafeApkDownloaderTest` | 13 | 0 | 0 | 0 |
 | `SemVerTest` | 5 | 0 | 0 | 0 |
 | `UpdateManifestParserTest` | 8 | 0 | 0 | 0 |
-| `ReleaseSelectorTest` | 6 | 0 | 0 | 0 |
-| `GitHubReleaseClientTest` | 12 | 0 | 0 | 0 |
-| `SafeApkDownloaderTest` | 13 | 0 | 0 | 0 |
 | `UpdateThrottlePolicyTest` | 11 | 0 | 0 | 0 |
 | `UpdateVerifierTest` | 8 | 0 | 0 | 0 |
-| **總計** | **103** | **0** | **0** | **0** |
+| **總計** | **135** | **0** | **0** | **0** |
 
 ---
 
-## 3. Release 產物與簽章驗證（`--dry-run` 已通過全部門檻）
+## 3. Release 產物、簽章與 Lint 結果
 
-- **資產目錄**：`dist/release-v0.1.0-alpha.1/`（已由 `.gitignore` 忽略，不提交 Git）
-  - `YuaCallRecorder-0.1.0-alpha.1.apk`
+- **資產目錄**：`dist/release-v0.1.0-alpha.2/`（已列入 `.gitignore`）
+  - `YuaCallRecorder-0.1.0-alpha.2.apk`
   - `SHA256SUMS.txt`
   - `update-manifest.json`（`schemaVersion = 1`）
-- **APK 大小**：`41,975,186 bytes`
-- **APK SHA-256**：`724ca74138c0dbe53e32e6ec0d97ad056d90da21ff518107f30e9a00350ec98e`
+- **APK 大小**：`42,206,910 bytes`
+- **APK SHA-256**：`a064dc33e44f0da219930041743e851b213f5fc831fa4888a33938de293a6cd0`
 - **簽章演算法**：RSA-4096、APK Signature Scheme v2（1 signer，`CN=YuaCallRecorder Release, O=hmy0901, C=TW`）
-- **公開憑證 DER SHA-256 指紋**：`ec8ee8c672a231c49617b31076e0f287f7e0a44f421a3282bd07ca4c6bafd15d`（與 `BuildConfig.PINNED_RELEASE_SIGNER_SHA256` 完全一致）
-- **ABI**：`arm64-v8a,armeabi-v7a,x86,x86_64`（universal；來自 `libandroidx.graphics.path.so`）
-- **Debuggable**：否（正式簽章非偵錯套件）
-
-> **注意**：`dist/release-v0.1.0-alpha.1/YuaCallRecorder-0.1.0-alpha.1.apk` 為正式簽章；若手機先前裝有 Debug 測試版，因簽章不同無法原地升級，請先透過 SAF 匯出備份錄音後再自行解除安裝 Debug 版並安裝正式版。
-
----
-
-## 4. 公開前安全掃描摘要
-
-- **真正機密（API Token、PAT、密碼、私鑰、keystore、`.apk`/`.aab`、真實錄音/log）**：**0 筆**。
-- **敏感檔案樣式**：僅出現於 `.gitignore`、腳本檢查規則、測試案例與設計文件（無真實敏感檔提交）。
-- **內部識別碼**：公開分支已完全去識別化（**0 命中**），已自去識別化快照建立單一初始公開提交；完整開發歷程僅保留於本機倉庫。
-
----
-
-## 5. Lint 剩餘警告（24 Warning，0 Error / 0 Fatal）
-
-- `AndroidGradlePluginVersion`：2
-- `GradleDependency`：7
-- `MissingApplicationIcon`：1（尚未建立專屬 App 圖示）
-- `ObsoleteSdkInt`：1
-- `UnusedResources`：2
-- `UsableSpace`：1
-- `UseKtx`：10
+- **公開憑證 DER SHA-256 指紋**：`ec8ee8c672a231c49617b31076e0f287f7e0a44f421a3282bd07ca4c6bafd15d`（與 Alpha.1 完全相同，支援原地升級）
+- **ABI**：`arm64-v8a,armeabi-v7a,x86,x86_64`（universal）
+- **16 KB 對齊**：`zipalign -c -P 16 4` 通過
+- **Lint**：`0 Fatal`、`0 Error`、`27 Warning`（`MissingApplicationIcon` 已消除；剩餘：`AndroidGradlePluginVersion`: 2、`GradleDependency`: 7、`ObsoleteSdkInt`: 3、`UnusedResources`: 2、`UsableSpace`: 1、`UseKtx`: 12）

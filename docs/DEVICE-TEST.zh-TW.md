@@ -1,10 +1,12 @@
-# YuaCallRecorder v0.1.0-alpha.1 實機測試指南（Samsung Galaxy S25 Ultra）
+# YuaCallRecorder v0.1.0-alpha.2 實機測試指南（Samsung Galaxy S25 Ultra）
 
-- **適用版本**：`com.hmy0901.yuacallrecorder` `v0.1.0-alpha.1`（`versionCode = 10001`）
+- **適用版本**：`com.hmy0901.yuacallrecorder` `v0.1.0-alpha.2`（`versionCode = 10002`）；本文件完整保留 Alpha.1（`10001`）既有 H01–H13、N01–N11、L01–L05、S01–S09、三道防偽關卡、五級矩陣與 U01–U10，並於第 9 節新增 Alpha.2 驗收補充。
 - **主要目標裝置**：Samsung Galaxy S25 Ultra（One UI 7+ / Android 15 或 16）
 - **文件狀態**：P1 測試計畫。**所有人員實測結果在填寫前一律標記為「待實機驗證」；本文件本身不代表任何功能已通過實機證實。**
+- **快速入口**：5–10 分鐘第一輪精簡實機測試（Q0–Q8，優先 Q1–Q4 + Q7）見 [ALPHA2-QUICK-TEST.zh-TW.md](ALPHA2-QUICK-TEST.zh-TW.md)。
 - **研究依據**：
-  - [FEASIBILITY.zh-TW.md](FEASIBILITY.zh-TW.md)（P0 技術可行性總結）
+  - [FEASIBILITY.zh-TW.md](FEASIBILITY.zh-TW.md)（P0 技術可行性總結與 Alpha.2 路線更新）
+  - [ALPHA2-RESEARCH.zh-TW.md](ALPHA2-RESEARCH.zh-TW.md)（Alpha.2 P0 研究總結、交叉審查與路線決策）
   - [research/p0-codex-oem-line.md](research/p0-codex-oem-line.md)（H01–H13 來源對照）
   - [research/p0-neon-android-audio.md](research/p0-neon-android-audio.md)（五級判定與三道防偽關卡）
   - [research/p0-copilot-notifications-ux.md](research/p0-copilot-notifications-ux.md)（通知存取、隱私與 UX）
@@ -47,7 +49,7 @@
 | One UI 版本 | | |
 | LINE 版本 | | `jp.naver.line.android`（請以實際安裝確認候選套件 ID） |
 | LINE 通話設定（語音通話模式／OpenSL／其他可見選項） | | 逐項記錄顯示值與開關狀態 |
-| YuaCallRecorder App 版本 | `0.1.0-alpha.1`（`10001`） | 可由 App 資訊頁確認 |
+| YuaCallRecorder App 版本 | `0.1.0-alpha.2`（`10002`） | 可由 App 資訊頁確認（Alpha.1 為 `10001`） |
 | App `targetSdk` | 36 | 設計值 |
 | 使用者設定檔 | 個人設定檔／工作設定檔／Private Space：______ | 擷取須同一設定檔 |
 | 耳機型號與韌體（藍牙／有線／USB-C／轉接器） | | 分別記錄 Classic HFP/SCO、LE Audio、USB 耳麥、純輸出轉接器 |
@@ -300,7 +302,7 @@
 | S06 | 分享（FileProvider） | 透過 `FileProvider` 分享暫存於 `cacheDir/exports/`，確認只授權該 URI、不暴露其他私密目錄；取消分享不誤報成功 | | 待實機驗證 |
 | S07 | 二次確認刪除 | 刪除需二次確認；確認取消不刪除；刪除失敗時保留項目並顯示原因，不顯示成功 | | 待實機驗證 |
 | S08 | 無假成功紀錄 | 檢查任何失敗（例外、全零、投影中止、寫入失敗）皆不得標示為成功雙向錄音；診斷中繼資料正確記錄終止原因與逐軌訊號狀態 | | 待實機驗證 |
-| S09 | 唯讀無外部儲存權限 | 確認 App 未宣告外部儲存寫入權限、未連網（alpha.1 無 `INTERNET`） | | 待實機驗證 |
+| S09 | 無外部儲存權限與連網範圍限制 | 確認 App 未宣告外部儲存寫入權限。**Alpha.2 起 App 含 `INTERNET` 權限，但僅用於公開 GitHub Release OTA 更新檢查與下載**；錄音、規則與個人資料永不上傳，且 manifest 設定 `usesCleartextTraffic="false"`（僅 HTTPS）。確認任何錄音／診斷流程皆不產生上傳連線 | | 待實機驗證 |
 
 ---
 
@@ -542,3 +544,66 @@
   - 升級後仍為正式簽章且隱私邊界不變：□ 是 □ 否
   - 版本 A → B：______ → ______
   - 備註：__________｜狀態：**待實機驗證**
+
+---
+
+## 9. Alpha.2 驗收補充（2026-12-30）
+
+> **適用版本**：`v0.1.0-alpha.2`（`versionCode = 10002`）。
+> 第一輪 5–10 分鐘精簡流程（Q0–Q8，優先 Q1–Q4 + Q7）與匿名回報範本見 [ALPHA2-QUICK-TEST.zh-TW.md](ALPHA2-QUICK-TEST.zh-TW.md)；路線與證據背景見 [ALPHA2-RESEARCH.zh-TW.md](ALPHA2-RESEARCH.zh-TW.md)。
+> **以下所有補充項目預設皆為「待實機驗證」**，填寫前不得視為通過；既有 H01–H13、N01–N11、L01–L05、S01–S09、三道防偽關卡、五級矩陣與 U01–U10 全數保留並持續適用。
+
+### 9.1 路線 D：投影零採集可見待命驗收（對應快速測試 Q6）
+
+> 設計原則：僅持有使用者已授權的 `MEDIA_PROJECTION` 前景服務，**不呼叫 `createVirtualDisplay()`、不開啟麥克風、不預錄（zero pre-roll）**，並顯示常駐「已授權待命／停止待命」通知。此行為屬 AOSP 內部實作（`E1-AOSP`），非公開 API 長期承諾（`E1-DOC`），S25 Ultra 實測前一律待驗。
+
+| 編號 | 測試項目 | 操作與觀察重點 | 實測結果（待填） | 狀態 |
+| :--- | :--- | :--- | :--- | :--- |
+| D01 | 可見待命狀態與零採集 | 授權投影後進入可見待命：通知清楚顯示「已授權待命／停止待命」；確認未啟動麥克風、無 pre-roll、無畫面擷取；Android 16 可觀察狀態列純音訊投影晶片 | | 待實機驗證 |
+| D02 | 停止待命 | 點擊「停止待命」：待命通知消失、投影釋放；再次開始錄音時必須重新取得系統授權，不得重用舊 token | | 待實機驗證 |
+| D03 | 再錄一次與系統彈窗 | 待命存在下再次錄音，記錄是否減少重複的系統授權彈窗；若系統仍要求重新授權，照實記錄，不宣稱已消除彈窗 | | 待實機驗證 |
+| D04 | 鎖屏與系統晶片停止觸發重新授權 | 待命期間電源鍵鎖定、或由 Android 15 QPR1+ 狀態列晶片／系統介面停止投影：`MediaProjection.Callback.onStop()` 應結束待命並標示「需重新授權」，不得誤稱仍可錄音 | | 待實機驗證 |
+| D05 | 亮屏待命 >5 分鐘 | 亮屏維持可見待命超過 5 分鐘後再開始錄音：確認是否仍可錄製；若 `onStop()`／失效則標示需重新授權。對照 `VirtualDisplay` 5 分鐘逾時行為，僅記錄 S25 Ultra 實際結果 | | 待實機驗證 |
+| D06 | 單一 App 授權退背景競態 | 於系統投影授權選擇「單一應用程式 → LINE」使前景切換後再返回：確認流程先以 `MEDIA_PROJECTION` 啟動前景服務進入待命，不因直接升級 `MICROPHONE` 而拋 `SecurityException` 或未寫 `manifest.json` | | 待實機驗證 |
+
+- 是否確認待命期間完全不擷取音訊且無常駐麥克風：□ 是 □ 否
+- 備註（AOSP 行為與 OEM 差異）：__________｜狀態：**待實機驗證**
+
+### 9.2 路線 C：三星原廠 MP4 匯入驗收（對應快速測試 Q7）
+
+> 設計原則：使用者手動以 SAF／Photo Picker 選取或 Sharesheet 分享**單一** MP4；App 在本地以 `MediaExtractor` + `MediaMuxer` **無重編碼**將選定 AAC 音軌封裝為 M4A。成品一律標示「**三星錄影匯入／混合音軌**」，永不標示 Level 1；原影片唯讀且不自動刪除。
+
+| 編號 | 測試項目 | 操作與觀察重點 | 實測結果（待填） | 狀態 |
+| :--- | :--- | :--- | :--- | :--- |
+| C01 | 單一 MP4 選取與分享入口 | 分別以 SAF `ACTION_OPEN_DOCUMENT`、Photo Picker、媒體瀏覽器分享 `ACTION_SEND` 匯入單一測試 MP4；不接受多檔、缺 URI 或無法讀取分享；不掃描相簿目錄 | | 待實機驗證 |
+| C02 | AAC 無重編碼 AAC→M4A | 匯入後可播放所選音軌；核對編碼仍為 AAC、聲道／取樣率／時長與來源音軌一致、首尾可播放；成品標籤與紀錄顯示「三星錄影匯入／混合音軌」且無 Level 1 標記 | | 待實機驗證 |
+| C03 | 多音軌手動選取 | 以含多條音訊軌影片測試：列出各軌索引／編碼／聲道／時長與相容狀態，必須由使用者明確選取後才處理；不因預設軌或軌名自動指派本機／對方 | | 待實機驗證 |
+| C04 | 非 AAC／不支援格式拒絕 | 以 Opus、AC-3、PCM 等測試檔匯入：首版清楚回報實際編碼與不支援 M4A 匯入，不產生假成功或殘留可播放半成品；無音軌／空音軌亦個別回報 | | 待實機驗證 |
+| C05 | 取消匯入 | 選取時取消：不建立空檔、不誤報成功。處理中取消：於 provider 讀取、複製、樣本迴圈與提交前檢查取消，關閉資源並清理當次私有 `.part`／暫存，不列為成功項目 | | 待實機驗證 |
+| C06 | SAF 失敗與匯出失敗 | 匯入寫入私有空間失敗、或匯出至 SAF 目的 URI 時 provider 失敗／空間不足：回報失敗並保留已完成的私有音檔供重試；不留下未提交的成功紀錄；SAF 取消匯出不建立空檔、不誤報成功 | | 待實機驗證 |
+| C07 | 原影片保留與格式防護 | 匯入、播放與匯出全程不修改、不移動、不自動刪除原影片；確認 partial frame／加密樣本被拒收、`sampleTime` 單調遞增、sync 旗標顯式映射、Photo Picker URI 不呼叫 `takePersistableUriPermission()` | | 待實機驗證 |
+| C08 | 來源內容誠實性 | 以原始 S25 Ultra MP4 逐音軌聽感對照：明確區分混音、雙軌重複、聲道隔離或串音；成品僅代表所選來源軌內容，不宣稱分離雙向數位軌或 Level 1 | | 待實機驗證 |
+
+- 備註（測試檔案格式／音軌數／One UI 版本）：__________｜狀態：**待實機驗證**
+
+### 9.3 匿名診斷報告 JSON 與個資核對（對應快速測試 Q8）
+
+> **匿名診斷報告獨立於 `DiagnosticZip`**：`DiagnosticZip` 含原始 WAV、`displayTitle`、`sessionId`、`ruleId` 與精確 UTC 時間，僅供本機診斷，**不得**當作匿名報告外傳。
+
+| 編號 | 測試項目 | 操作與觀察重點 | 實測結果（待填） | 狀態 |
+| :--- | :--- | :--- | :--- | :--- |
+| A01 | 嚴格 allowlist 欄位 | 匯出匿名診斷 JSON 並逐欄核對：僅含匿名版本／裝置等級／狀態／計數與原因碼；不得含姓名、聯絡人別名、聊天內容、原始通知文字或標題 | | 待實機驗證 |
+| A02 | 不含錄音與識別資訊 | 確認 JSON 不含任何音訊位元組或 WAV、`sessionId`、`ruleId`、`displayTitle`、檔案路徑或精確 UTC 時間等高關聯欄位；與 `DiagnosticZip` 明確區分 | | 待實機驗證 |
+| A03 | 停止／撤銷／掛斷收尾 | 手動按「立即停止」、在通知按鈕停止、錄音中撤銷麥克風或投影權限、掛斷 LINE 通話：皆正確停止、完成或標示失敗／部分完成原因，不得誤寫為正常雙向錄音 | | 待實機驗證 |
+| A04 | 匯出取消與失敗 | 匿名報告匯出到 SAF 時取消或 provider 失敗：不建立空檔、不誤報成功，可重新匯出 | | 待實機驗證 |
+
+- 匿名報告檔名與欄位清單（去識別化）：__________｜狀態：**待實機驗證**
+
+### 9.4 其他 Alpha.2 對照項目
+
+| 編號 | 測試項目 | 操作與觀察重點 | 實測結果（待填） | 狀態 |
+| :--- | :--- | :--- | :--- | :--- |
+| A21 | Alpha.1 → Alpha.2 OTA 原地升級 | 同正式簽章 `10001 → 10002` 原地升級成功；錄音、規則、診斷紀錄與設定保留；版本顯示讀取 `BuildConfig` 而非硬編碼（對應 Q0／U10） | | 待實機驗證 |
+| A22 | 原創 Adaptive App Icon | 桌面／設定中顯示深海藍（`#1B3A5C`）＋白色與淺藍（`#8FC1F0`）原創雙軌聲波／盾牌麥克風圖示，圓形與 Squircle 遮罩下不裁切關鍵圖形；Android 13+ 主題圖示（monochrome）正常；無 LINE 綠色、對話泡泡或商標元素；消除 `MissingApplicationIcon` Lint 警告 | | 待實機驗證 |
+| A23 | 控制組與雙軌獨立播放 | 無通話媒體控制組（Q1／H01）維持通過；通話中可分別播放「Mic 軌」與「Playback 軌」；紀錄頁顯示逐軌訊號狀態、RMS／Peak／零樣本比例／`isClientSilenced` 與事件（對應 Q3） | | 待實機驗證 |
+| A24 | S09 連網限制核對 | 確認 `usesCleartextTraffic="false"`，`INTERNET` 僅用於公開 GitHub Release OTA 檢查與下載；任何錄音、規則與匿名報告皆不上傳（對應 S09／Q8） | | 待實機驗證 |

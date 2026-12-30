@@ -1,10 +1,13 @@
 package com.hmy0901.yuacallrecorder.ui
 
+import com.hmy0901.yuacallrecorder.BuildConfig
+import com.hmy0901.yuacallrecorder.model.ImportedAudioRecord
 import com.hmy0901.yuacallrecorder.model.CallCandidate
 import com.hmy0901.yuacallrecorder.model.CaptureMode
 import com.hmy0901.yuacallrecorder.model.ConsentState
 import com.hmy0901.yuacallrecorder.model.ContactRule
 import com.hmy0901.yuacallrecorder.model.LiveCaptureState
+import com.hmy0901.yuacallrecorder.model.NlsReasonCode
 import com.hmy0901.yuacallrecorder.model.RecordingSessionSummary
 import com.hmy0901.yuacallrecorder.model.TrackId
 
@@ -33,8 +36,8 @@ enum class UpdateUiPhase {
 }
 
 data class UpdatePanelState(
-    val currentVersionName: String = "0.1.0-alpha.1",
-    val currentVersionCode: Long = 10001L,
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
+    val currentVersionCode: Long = BuildConfig.VERSION_CODE.toLong(),
     val channel: UpdateChannelOption = UpdateChannelOption.PREVIEW,
     val autoCheckEnabled: Boolean = true,
     val lastCheckedLabel: String = "尚未檢查",
@@ -67,7 +70,10 @@ interface UpdatePanelActions {
 data class PermissionStatusState(
     val recordAudioGranted: Boolean = false,
     val postNotificationsGranted: Boolean = false,
-    val nlsEnabled: Boolean = false
+    val nlsEnabled: Boolean = false,
+    val nlsConnected: Boolean = false,
+    val candidateChannelEnabled: Boolean = true,
+    val recordingChannelEnabled: Boolean = true
 )
 
 data class MainUiState(
@@ -80,7 +86,14 @@ data class MainUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val candidateBanner: CallCandidate? = null,
-    val updatePanel: UpdatePanelState = UpdatePanelState()
+    val updatePanel: UpdatePanelState = UpdatePanelState(),
+    val nlsReasonCounts: Map<NlsReasonCode, Int> = emptyMap(),
+    val importedRecordings: List<ImportedAudioRecord> = emptyList(),
+    val activePlaybackTrackId: TrackId? = null,
+    val activePlaybackImportId: String? = null,
+    val lastSessionSummary: RecordingSessionSummary? = null,
+    val isImportingVideo: Boolean = false,
+    val importStatusMessage: String? = null
 )
 
 interface MainUiActions {
@@ -109,4 +122,15 @@ interface MainUiActions {
     fun onExportDiagnosticZip(sessionId: String)
     fun onShareRecording(sessionId: String)
     fun onDeleteRecording(sessionId: String)
+    fun onEnterStandby() = Unit
+    fun onExitStandby() = Unit
+    fun onStartPlaybackTrack(sessionId: String, trackId: TrackId) = Unit
+    fun onExportAnonymousDiagnostics(sessionId: String) = Unit
+    fun onCopyAnonymousDiagnostics(sessionId: String) = Unit
+    fun onResetNlsDiagnostics() = Unit
+    fun onImportSamsungVideo() = Unit
+    fun onPlayImportedAudio(importId: String) = Unit
+    fun onExportImportedAudio(importId: String) = Unit
+    fun onDeleteImportedAudio(importId: String) = Unit
+    fun onOpenQuickTestGuide() = Unit
 }

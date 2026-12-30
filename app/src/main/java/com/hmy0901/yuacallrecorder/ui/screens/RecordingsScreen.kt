@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.hmy0901.yuacallrecorder.model.ImportedAudioRecord
 import com.hmy0901.yuacallrecorder.model.RecordingSessionSummary
 import com.hmy0901.yuacallrecorder.model.TrackId
 import com.hmy0901.yuacallrecorder.ui.MainUiActions
@@ -34,6 +35,7 @@ import com.hmy0901.yuacallrecorder.ui.components.VerificationLevelBadge
 fun RecordingsScreen(state: MainUiState, actions: MainUiActions) {
     var renamingRecording by remember { mutableStateOf<RecordingSessionSummary?>(null) }
     var deletingRecording by remember { mutableStateOf<RecordingSessionSummary?>(null) }
+    var deletingImport by remember { mutableStateOf<ImportedAudioRecord?>(null) }
 
     Column(
         modifier = Modifier
@@ -52,12 +54,19 @@ fun RecordingsScreen(state: MainUiState, actions: MainUiActions) {
         state.recordings.forEach { recording ->
             RecordingCard(
                 recording = recording,
-                isPlaying = state.activePlaybackSessionId == recording.sessionId,
+                activeSessionId = state.activePlaybackSessionId,
+                activeTrackId = state.activePlaybackTrackId,
                 actions = actions,
                 onRename = { renamingRecording = recording },
                 onDelete = { deletingRecording = recording }
             )
         }
+
+        ImportedAudioSection(
+            state = state,
+            actions = actions,
+            onDelete = { deletingImport = it }
+        )
     }
 
     renamingRecording?.let { recording ->
@@ -92,12 +101,33 @@ fun RecordingsScreen(state: MainUiState, actions: MainUiActions) {
             }
         )
     }
+    deletingImport?.let { imported ->
+        AlertDialog(
+            onDismissRequest = { deletingImport = null },
+            title = { Text("再次確認刪除匯入音訊") },
+            text = {
+                Text("確定刪除本機匯入檔「${imported.displayTitle}」？原始三星影片不會受影響。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    actions.onDeleteImportedAudio(imported.importId)
+                    deletingImport = null
+                }) {
+                    Text("刪除匯入音訊")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingImport = null }) { Text("取消") }
+            }
+        )
+    }
 }
 
 @Composable
 private fun RecordingCard(
     recording: RecordingSessionSummary,
-    isPlaying: Boolean,
+    activeSessionId: String?,
+    activeTrackId: TrackId?,
     actions: MainUiActions,
     onRename: () -> Unit,
     onDelete: () -> Unit
@@ -118,14 +148,25 @@ private fun RecordingCard(
                 VerificationLevelBadge(recording.verificationLevel)
             }
 
-            Button(
-                onClick = {
-                    if (isPlaying) actions.onStopPlayback()
-                    else actions.onStartPlayback(recording.sessionId)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isPlaying) "停止播放" else "播放")
+            if (recording.hasMicTrack) {
+                TrackPlaybackButton(
+                    label = "播放 Mic 軌",
+                    sessionId = recording.sessionId,
+                    trackId = TrackId.MIC,
+                    activeSessionId = activeSessionId,
+                    activeTrackId = activeTrackId,
+                    actions = actions
+                )
+            }
+            if (recording.hasPlaybackTrack) {
+                TrackPlaybackButton(
+                    label = "播放 Playback 軌",
+                    sessionId = recording.sessionId,
+                    trackId = TrackId.PLAYBACK,
+                    activeSessionId = activeSessionId,
+                    activeTrackId = activeTrackId,
+                    actions = actions
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRename, modifier = Modifier.weight(1f)) {
@@ -157,11 +198,24 @@ private fun RecordingCard(
                     }
                 }
             }
+            Text("匿名診斷僅含狀態資訊，不含錄音與個資。", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = { actions.onExportAnonymousDiagnostics(recording.sessionId) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("匯出匿名診斷 JSON")
+            }
+            OutlinedButton(
+                onClick = { actions.onCopyAnonymousDiagnostics(recording.sessionId) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("複製匿名摘要")
+            }
             OutlinedButton(
                 onClick = { actions.onExportDiagnosticZip(recording.sessionId) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("匯出診斷 ZIP")
+                Text("匯出診斷 ZIP（包含診斷資料）")
             }
             Text(
                 "取消 SAF 選擇或匯出失敗，不會移除原始檔案。",
@@ -174,6 +228,89 @@ private fun RecordingCard(
             ) {
                 Text("刪除本機錄音")
             }
+        }
+    }
+}
+
+@Composable
+private fun TrackPlaybackButton(
+    label: String,
+    sessionId: String,
+    trackId: TrackId,
+    activeSessionId: String?,
+    activeTrackId: TrackId?,
+    actions: MainUiActions
+) {
+    val isPlaying = activeSessionId == sessionId && activeTrackId == trackId
+    Button(
+        onClick = {
+            if (isPlaying) actions.onStopPlayback()
+            else actions.onStartPlaybackTrack(sessionId, trackId)
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(if (isPlaying) "停止 $label" else label)
+    }
+}
+
+@Composable
+private fun ImportedAudioSection(
+    state: MainUiState,
+    actions: MainUiActions,
+    onDelete: (ImportedAudioRecord) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("三星錄影匯入／混合音軌", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "此為從螢幕錄影匯入的混合音軌，非雙軌數位錄音。",
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.titleSmall
+        )
+        if (state.importedRecordings.isEmpty()) {
+            Text("尚無匯入音訊。", style = MaterialTheme.typography.bodyMedium)
+        }
+        state.importedRecordings.forEach { imported ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(imported.displayTitle, style = MaterialTheme.typography.titleMedium)
+                    Text(imported.sourceLabel, style = MaterialTheme.typography.bodySmall)
+                    Text("格式：${imported.mimeType}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "時長：${formatDuration(imported.durationMs)}・${imported.channels} 聲道・${formatBytes(imported.sizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = { actions.onPlayImportedAudio(imported.importId) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (state.activePlaybackImportId == imported.importId) "播放中：混合音軌"
+                            else "播放混合音軌"
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { actions.onExportImportedAudio(imported.importId) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("匯出 M4A（使用系統 SAF）")
+                    }
+                    OutlinedButton(
+                        onClick = { onDelete(imported) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("刪除匯入音訊")
+                    }
+                }
+            }
+        }
+        state.importStatusMessage?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.isImportingVideo) {
+            Text("正在匯入螢幕錄影音訊…", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -216,4 +353,10 @@ private fun RenameDialog(
 private fun formatDuration(durationMs: Long): String {
     val totalSeconds = durationMs.coerceAtLeast(0L) / 1_000L
     return "%02d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "%.1f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
 }

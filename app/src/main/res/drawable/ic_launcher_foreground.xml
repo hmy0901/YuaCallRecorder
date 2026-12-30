@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Original geometric mark: double-track waveform + shield/microphone.
+         All key artwork stays inside the central 66x66dp safe zone (x/y 21..87). -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8FC1F0"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M23.5,49V59M28,43V65M80,43V65M84.5,49V59" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,26.5L75.5,34V52.5C75.5,65.5 67,75.5 54,80.5C41,75.5 32.5,65.5 32.5,52.5V34Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,36C57.31,36 60,38.69 60,42V52C60,55.31 57.31,58 54,58C50.69,58 48,55.31 48,52V42C48,38.69 50.69,36 54,36Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43,51V54C43,60.08 47.92,65 54,65C60.08,65 65,60.08 65,54V51M54,65V72.5M47,72.5H61" />
+</vector>

@@ -3,6 +3,7 @@ package com.hmy0901.yuacallrecorder
 import android.app.Application
 import com.hmy0901.yuacallrecorder.audio.RecordingSessionController
 import com.hmy0901.yuacallrecorder.storage.ExportManager
+import com.hmy0901.yuacallrecorder.storage.ImportedRecordingStore
 import com.hmy0901.yuacallrecorder.storage.RecordingRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,8 @@ class YuaCallRecorderApp : Application() {
         private set
     lateinit var exportManager: ExportManager
         private set
+    lateinit var importedRecordingStore: ImportedRecordingStore
+        private set
 
     @Volatile
     var isRecoveryCompleted: Boolean = false
@@ -25,6 +28,7 @@ class YuaCallRecorderApp : Application() {
         super.onCreate()
         recordingRepository = RecordingRepository(this)
         exportManager = ExportManager(this, recordingRepository)
+        importedRecordingStore = ImportedRecordingStore(this)
 
         // Recover any orphaned .inprogress-* session directories (never marked COMPLETE)
         // only when no active capture is running, and block capture start until finished
@@ -38,6 +42,7 @@ class YuaCallRecorderApp : Application() {
                 isRecoveryCompleted = true
             }
             runCatching { exportManager.cleanupStaleExports() }
+            runCatching { importedRecordingStore.cleanupOrphanedStagingDirs() }
         }
     }
 }

@@ -3,34 +3,47 @@ package com.hmy0901.yuacallrecorder
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.hmy0901.yuacallrecorder.audio.DiagnosticCaptureService
@@ -39,12 +52,19 @@ import com.hmy0901.yuacallrecorder.model.CallCandidate
 import com.hmy0901.yuacallrecorder.model.CaptureMode
 import com.hmy0901.yuacallrecorder.model.ConsentState
 import com.hmy0901.yuacallrecorder.model.ContactRule
+import com.hmy0901.yuacallrecorder.model.ImportedAudioTrackInfo
 import com.hmy0901.yuacallrecorder.model.RecordingFileStatus
 import com.hmy0901.yuacallrecorder.model.TrackId
 import com.hmy0901.yuacallrecorder.notifications.LineCallNotificationListener
+import com.hmy0901.yuacallrecorder.notifications.NlsDiagnostics
 import com.hmy0901.yuacallrecorder.rules.ContactRuleStore
+import com.hmy0901.yuacallrecorder.storage.AnonymousDiagnosticsExporter
 import com.hmy0901.yuacallrecorder.storage.ExportManager
+import com.hmy0901.yuacallrecorder.storage.ImportException
+import com.hmy0901.yuacallrecorder.storage.ImportResult
+import com.hmy0901.yuacallrecorder.storage.ImportedRecordingStore
 import com.hmy0901.yuacallrecorder.storage.RecordingRepository
+import com.hmy0901.yuacallrecorder.storage.SamsungVideoAudioImporter
 import com.hmy0901.yuacallrecorder.ui.AppTab
 import com.hmy0901.yuacallrecorder.ui.MainUiActions
 import com.hmy0901.yuacallrecorder.ui.MainUiState
@@ -88,6 +108,7 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
 
     private lateinit var repository: RecordingRepository
     private lateinit var exportManager: ExportManager
+    private lateinit var importedStore: ImportedRecordingStore
     private lateinit var ruleStore: ContactRuleStore
     private lateinit var updatePreferences: UpdatePreferences
     private lateinit var releaseClient: GitHubReleaseClient
@@ -96,9 +117,15 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
     private var uiState by mutableStateOf(MainUiState())
     private var consentCompleted by mutableStateOf(false)
     private var selectedTab by mutableStateOf(AppTab.HOME)
+    private var showQuickTestGuide by mutableStateOf(false)
+    private var pendingImportUri by mutableStateOf<Uri?>(null)
+    private var pendingImportTracks by mutableStateOf<List<ImportedAudioTrackInfo>>(emptyList())
 
     private var pendingProjectionMode: CaptureMode? = null
+    private var pendingStandbyLaunch = false
     private var pendingExport: Pair<String, ExportManager.Format>? = null
+    private var pendingAnonDiagSessionId: String? = null
+    private var pendingExportImportId: String? = null
     private var mediaPlayer: MediaPlayer? = null
 
     private var currentCandidate: UpdateCandidate? = null
@@ -160,27 +187,114 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        val enterStandbyOnly = pendingStandbyLaunch
         val mode = pendingProjectionMode
+        pendingStandbyLaunch = false
         pendingProjectionMode = null
-        if (mode == null) return@registerForActivityResult
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            try {
-                // Single-use token passed directly to foreground service. Never cached or reused.
-                RecordingSessionController.startCapture(
-                    context = this,
-                    captureMode = mode,
-                    projectionResultCode = result.resultCode,
-                    projectionResultData = result.data
-                )
-                updateMessage(
-                    status = "已啟動 ${mode.labelZhTw} 診斷服務（未驗證雙向原始音訊）。",
-                    error = null
-                )
-            } catch (_: Exception) {
-                updateMessage(status = null, error = "無法啟動前景錄音服務，請確認權限與系統狀態。")
+            if (enterStandbyOnly) {
+                try {
+                    RecordingSessionController.enterStandby(
+                        context = this,
+                        projectionResultCode = result.resultCode,
+                        projectionResultData = result.data!!
+                    )
+                    updateMessage(
+                        status = "已請求進入可見待命（僅持有 MediaProjection，未採集音訊）。",
+                        error = null
+                    )
+                } catch (_: Exception) {
+                    updateMessage(status = null, error = "無法啟動可見待命服務，請確認通知與系統狀態。")
+                }
+            } else if (mode != null) {
+                try {
+                    // Single-use token passed directly to foreground service. Never cached or reused.
+                    RecordingSessionController.startCapture(
+                        context = this,
+                        captureMode = mode,
+                        projectionResultCode = result.resultCode,
+                        projectionResultData = result.data,
+                        returnToStandby = false,
+                        explicitConsentConfirmed = true
+                    )
+                    updateMessage(
+                        status = "正在啟動 ${mode.labelZhTw} 診斷服務（未驗證雙向原始音訊）。",
+                        error = null
+                    )
+                } catch (_: Exception) {
+                    updateMessage(status = null, error = "無法啟動前景錄音服務，請確認權限與系統狀態。")
+                }
             }
         } else {
-            updateMessage(status = null, error = "使用者取消或系統拒絕 MediaProjection 授權，未開始錄音。")
+            updateMessage(status = null, error = "使用者取消或系統拒絕 MediaProjection 授權，未啟動待命或錄音。")
+        }
+    }
+
+    private val openVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri != null) {
+            inspectSelectedVideoUri(uri)
+        } else {
+            uiState = uiState.copy(importStatusMessage = "已取消選取影片。")
+        }
+    }
+
+    private val exportAnonDiagLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val sessionId = pendingAnonDiagSessionId
+        pendingAnonDiagSessionId = null
+        val destUri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (sessionId == null || destUri == null) {
+            updateMessage(status = "已取消匯出匿名診斷報告。", error = null)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val manifest = repository.loadManifest(sessionId) ?: return@withContext false
+                val nlsCounts = NlsDiagnostics.getCounts(this@MainActivity)
+                runCatching {
+                    contentResolver.openOutputStream(destUri, "wt")?.use { out ->
+                        AnonymousDiagnosticsExporter.exportToStream(manifest, out, nlsCounts)
+                    } != null
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                updateMessage(status = "已匯出匿名診斷 JSON（不含錄音與個資）。", error = null)
+            } else {
+                updateMessage(status = null, error = "匯出匿名診斷報告失敗。")
+            }
+        }
+    }
+
+    private val exportImportedM4aLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val importId = pendingExportImportId
+        pendingExportImportId = null
+        val destUri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (importId == null || destUri == null) {
+            uiState = uiState.copy(importStatusMessage = "已取消匯出 M4A。")
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val source = importedStore.resolveAudioFile(importId) ?: return@withContext false
+                runCatching {
+                    contentResolver.openOutputStream(destUri, "wt")?.use { out ->
+                        source.inputStream().use { input -> input.copyTo(out) }
+                    } != null
+                }.getOrDefault(false)
+            }
+            uiState = uiState.copy(
+                importStatusMessage = if (ok) {
+                    "已匯出 M4A（私有匯入檔與原影片仍保留）。"
+                } else {
+                    "匯出 M4A 失敗，私有匯入檔仍保留。"
+                }
+            )
         }
     }
 
@@ -217,6 +331,7 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         val app = application as YuaCallRecorderApp
         repository = app.recordingRepository
         exportManager = app.exportManager
+        importedStore = app.importedRecordingStore
         ruleStore = ContactRuleStore(this)
         updatePreferences = UpdatePreferences(this, BuildConfig.VERSION_NAME)
         releaseClient = GitHubReleaseClient(
@@ -236,11 +351,21 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         refreshPermissions()
         refreshData()
         handleUpdateIntent(intent)
+        handleIncomingSharedVideo(intent)
 
         RecordingSessionController.onSessionFinished = {
             lifecycleScope.launch {
                 refreshRecordings()
+                refreshNlsDiagnostics()
                 maybeNotifyDeferredUpdate()
+            }
+        }
+
+        lifecycleScope.launch {
+            NlsDiagnostics.isListenerConnected.collect { connected ->
+                uiState = uiState.copy(
+                    permissions = uiState.permissions.copy(nlsConnected = connected)
+                )
             }
         }
 
@@ -318,6 +443,87 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
                             }
                         }
                     }
+
+                    if (pendingImportUri != null && pendingImportTracks.isNotEmpty()) {
+                        val importUri = pendingImportUri!!
+                        AlertDialog(
+                            onDismissRequest = {
+                                pendingImportUri = null
+                                pendingImportTracks = emptyList()
+                            },
+                            title = { Text("選擇要提取的音軌（三星錄影匯入／混合音軌）") },
+                            text = {
+                                Column(
+                                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        "只會無重編碼提取單一 AAC 音軌為 M4A，不會修改或刪除原影片。",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    pendingImportTracks.forEach { track ->
+                                        Button(
+                                            onClick = {
+                                                pendingImportUri = null
+                                                pendingImportTracks = emptyList()
+                                                runSamsungImport(importUri, track.trackIndex)
+                                            },
+                                            enabled = track.supportedForLosslessM4a,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            val label = if (track.supportedForLosslessM4a) {
+                                                "音軌 #${track.trackIndex}（${track.mimeType}・${track.sampleRateHz} Hz・${track.channels} ch）"
+                                            } else {
+                                                "音軌 #${track.trackIndex} 不支援：${track.unsupportedReason ?: track.mimeType}"
+                                            }
+                                            Text(label)
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {},
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    pendingImportUri = null
+                                    pendingImportTracks = emptyList()
+                                }) {
+                                    Text("取消")
+                                }
+                            }
+                        )
+                    }
+
+                    if (showQuickTestGuide) {
+                        AlertDialog(
+                            onDismissRequest = { showQuickTestGuide = false },
+                            title = { Text("簡短實機測試（Q0–Q8，約 5–10 分鐘）") },
+                            text = {
+                                Column(
+                                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "請與自願並知情同意的測試對象通話，使用非敏感固定語句：「蘋果本地七號」（本地獨講 5–8 秒）、「香蕉遠端九號」（遠端獨講 5–8 秒）、雙講與靜默。若通話受損請立即停止。",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text("• Q0：確認 Alpha.2（10002）原地安裝與舊設定保留", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q1（優先）：無通話測一般媒體與麥克風控制組", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q2（優先）：三星原廠錄影「媒體 / 媒體與麥克風」× 耳機 / 聽筒 / 擴音", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q3（優先）：App 手動雙軌 LINE 通話，並分別播放 Mic 軌 / Playback 軌", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q4（優先）：低漏音耳機隔離測試（確認是否為真正雙向數位軌）", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q5：指定對象來電/去電，檢視 NLS 匿名原因碼摘要", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q6：啟用可見待命 → 再錄一次，記錄跳窗次數與鎖屏/晶片行為", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q7（優先）：匯入剛錄好的三星測試 MP4，確認可播放與「混合音軌」標籤", style = MaterialTheme.typography.bodySmall)
+                                    Text("• Q8：撤銷權限/手動停止/掛斷，並匯出匿名診斷 JSON 確認無個資", style = MaterialTheme.typography.bodySmall)
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showQuickTestGuide = false }) {
+                                    Text("關閉")
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -327,10 +533,13 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_SELECTED_TAB, selectedTab.name)
         outState.putBoolean(STATE_WAITING_INSTALL_PERMISSION, waitingForInstallPermission)
+        outState.putBoolean(STATE_PENDING_STANDBY_LAUNCH, pendingStandbyLaunch)
         verifiedUpdateApkFile?.name?.let { outState.putString(STATE_VERIFIED_APK_NAME, it) }
         verifiedUpdateSha256?.let { outState.putString(STATE_VERIFIED_APK_SHA256, it) }
         verifiedUpdateVersionCode?.let { outState.putLong(STATE_VERIFIED_APK_VERSION_CODE, it) }
         pendingProjectionMode?.let { outState.putString(STATE_PENDING_PROJECTION_MODE, it.name) }
+        pendingAnonDiagSessionId?.let { outState.putString(STATE_PENDING_ANON_DIAG_SESSION, it) }
+        pendingExportImportId?.let { outState.putString(STATE_PENDING_EXPORT_IMPORT_ID, it) }
         pendingExport?.let { (sessionId, format) ->
             outState.putString(STATE_PENDING_EXPORT_SESSION_ID, sessionId)
             when (format) {
@@ -349,6 +558,7 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         super.onNewIntent(intent)
         setIntent(intent)
         handleUpdateIntent(intent)
+        handleIncomingSharedVideo(intent)
     }
 
     override fun onResume() {
@@ -418,24 +628,51 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
     override fun onStartCapture(mode: CaptureMode) {
         if (uiState.liveCapture.isRecording) return
         if (!checkRequiredPermissionsForCapture()) return
-        if (mode == CaptureMode.MIC_ONLY) {
+        val hasStandbyProjection = RecordingSessionController.isStandbyActive() &&
+            RecordingSessionController.hasLiveProjection()
+        if (mode == CaptureMode.MIC_ONLY || hasStandbyProjection) {
             try {
                 RecordingSessionController.startCapture(
                     context = this,
-                    captureMode = CaptureMode.MIC_ONLY
+                    captureMode = mode,
+                    returnToStandby = hasStandbyProjection,
+                    explicitConsentConfirmed = true
                 )
-                updateMessage(status = "已啟動僅麥克風診斷錄音（未驗證雙向原始音訊）。", error = null)
+                updateMessage(
+                    status = if (hasStandbyProjection) {
+                        "已沿用目前可見待命投影開始 ${mode.labelZhTw}（免重跳授權視窗）。"
+                    } else {
+                        "已啟動僅麥克風診斷錄音（未驗證雙向原始音訊）。"
+                    },
+                    error = null
+                )
             } catch (_: Exception) {
                 updateMessage(status = null, error = "無法啟動前景錄音服務，請確認權限狀態。")
             }
         } else {
-            launchMediaProjectionPrompt(mode)
+            launchMediaProjectionPrompt(mode, enterStandbyOnly = false)
         }
     }
 
     override fun onStopCapture() {
-        RecordingSessionController.stopCapture(this)
-        updateMessage(status = "已要求停止錄音，正在安全寫入檔案…", error = null)
+        val returnToStandby = RecordingSessionController.hasLiveProjection() &&
+            uiState.liveCapture.standbyActive
+        RecordingSessionController.stopCapture(this, returnToStandby = returnToStandby)
+        updateMessage(
+            status = if (returnToStandby) "已停止錄音，正在安全寫入並退回可見待命…" else "已要求停止錄音，正在安全寫入檔案…",
+            error = null
+        )
+    }
+
+    override fun onEnterStandby() {
+        if (uiState.liveCapture.isRecording) return
+        if (!checkRequiredPermissionsForCapture()) return
+        launchMediaProjectionPrompt(CaptureMode.DUAL_DIAGNOSTIC, enterStandbyOnly = true)
+    }
+
+    override fun onExitStandby() {
+        RecordingSessionController.exitStandby(this)
+        updateMessage(status = "已停止可見待命並釋放投影。", error = null)
     }
 
     override fun onConfirmCandidate(candidate: CallCandidate) {
@@ -504,20 +741,19 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
     }
 
     override fun onStartPlayback(sessionId: String) {
+        onStartPlaybackTrack(sessionId, TrackId.MIC)
+    }
+
+    override fun onStartPlaybackTrack(sessionId: String, trackId: TrackId) {
         releasePlayer()
         lifecycleScope.launch {
             val wavFile = withContext(Dispatchers.IO) {
                 val sessionDir = File(File(noBackupFilesDir, "recordings"), sessionId)
-                val mic = File(sessionDir, TrackId.MIC.fileName)
-                val playback = File(sessionDir, TrackId.PLAYBACK.fileName)
-                when {
-                    mic.isFile && mic.length() > 44L -> mic
-                    playback.isFile && playback.length() > 44L -> playback
-                    else -> null
-                }
+                val target = File(sessionDir, trackId.fileName)
+                if (target.isFile && target.length() > 44L) target else null
             }
             if (wavFile == null) {
-                updateMessage(status = null, error = "找不到可播放的有效音軌。")
+                updateMessage(status = null, error = "找不到有效的 ${trackId.fileName} 音軌。")
                 return@launch
             }
             try {
@@ -525,11 +761,19 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
                     setDataSource(wavFile.absolutePath)
                     setOnCompletionListener {
                         releasePlayer()
-                        uiState = uiState.copy(activePlaybackSessionId = null)
+                        uiState = uiState.copy(
+                            activePlaybackSessionId = null,
+                            activePlaybackTrackId = null,
+                            activePlaybackImportId = null
+                        )
                     }
                     setOnErrorListener { _, _, _ ->
                         releasePlayer()
-                        uiState = uiState.copy(activePlaybackSessionId = null)
+                        uiState = uiState.copy(
+                            activePlaybackSessionId = null,
+                            activePlaybackTrackId = null,
+                            activePlaybackImportId = null
+                        )
                         updateMessage(status = null, error = "播放失敗，音軌可能不完整。")
                         true
                     }
@@ -539,19 +783,151 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
                 mediaPlayer = player
                 uiState = uiState.copy(
                     activePlaybackSessionId = sessionId,
+                    activePlaybackTrackId = trackId,
+                    activePlaybackImportId = null,
                     statusMessage = "正在播放 ${wavFile.name}（獨立音軌）。",
                     errorMessage = null
                 )
             } catch (_: Exception) {
                 releasePlayer()
-                updateMessage(status = null, error = "無法播放此音軌。")
+                updateMessage(status = null, error = "無法播放 ${trackId.fileName}。")
             }
         }
     }
 
     override fun onStopPlayback() {
         releasePlayer()
-        uiState = uiState.copy(activePlaybackSessionId = null)
+        uiState = uiState.copy(
+            activePlaybackSessionId = null,
+            activePlaybackTrackId = null,
+            activePlaybackImportId = null
+        )
+    }
+
+    override fun onExportAnonymousDiagnostics(sessionId: String) {
+        pendingAnonDiagSessionId = sessionId
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = AnonymousDiagnosticsExporter.MIME_TYPE
+            putExtra(Intent.EXTRA_TITLE, AnonymousDiagnosticsExporter.DEFAULT_FILE_NAME)
+        }
+        runCatching { exportAnonDiagLauncher.launch(intent) }
+            .onFailure {
+                pendingAnonDiagSessionId = null
+                updateMessage(status = null, error = "無法開啟檔案儲存選擇器。")
+            }
+    }
+
+    override fun onCopyAnonymousDiagnostics(sessionId: String) {
+        lifecycleScope.launch {
+            val json = withContext(Dispatchers.IO) {
+                val manifest = repository.loadManifest(sessionId) ?: return@withContext null
+                AnonymousDiagnosticsExporter.exportJsonString(
+                    manifest,
+                    NlsDiagnostics.getCounts(this@MainActivity)
+                )
+            }
+            if (json == null) {
+                updateMessage(status = null, error = "找不到該筆診斷紀錄，無法複製摘要。")
+                return@launch
+            }
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("YuaCallRecorder anonymous diagnostics", json))
+            updateMessage(status = "已複製匿名診斷 JSON 至剪貼簿（不含錄音與個資）。", error = null)
+        }
+    }
+
+    override fun onResetNlsDiagnostics() {
+        NlsDiagnostics.reset(this)
+        refreshNlsDiagnostics()
+        updateMessage(status = "已重設 NLS 匿名原因碼計數。", error = null)
+    }
+
+    override fun onImportSamsungVideo() {
+        if (uiState.isImportingVideo) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+        }
+        runCatching { openVideoLauncher.launch(intent) }
+            .onFailure {
+                uiState = uiState.copy(importStatusMessage = "無法開啟系統影片選擇器。")
+            }
+    }
+
+    override fun onPlayImportedAudio(importId: String) {
+        releasePlayer()
+        lifecycleScope.launch {
+            val audioFile = withContext(Dispatchers.IO) { importedStore.resolveAudioFile(importId) }
+            if (audioFile == null || !audioFile.isFile) {
+                uiState = uiState.copy(importStatusMessage = "找不到匯入的音訊檔。")
+                return@launch
+            }
+            try {
+                val player = MediaPlayer().apply {
+                    setDataSource(audioFile.absolutePath)
+                    setOnCompletionListener {
+                        releasePlayer()
+                        uiState = uiState.copy(activePlaybackImportId = null)
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        releasePlayer()
+                        uiState = uiState.copy(activePlaybackImportId = null)
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+                mediaPlayer = player
+                uiState = uiState.copy(
+                    activePlaybackSessionId = null,
+                    activePlaybackTrackId = null,
+                    activePlaybackImportId = importId,
+                    importStatusMessage = "正在播放匯入音檔（三星錄影匯入／混合音軌）。"
+                )
+            } catch (_: Exception) {
+                releasePlayer()
+                uiState = uiState.copy(importStatusMessage = "無法播放此匯入音檔。")
+            }
+        }
+    }
+
+    override fun onExportImportedAudio(importId: String) {
+        lifecycleScope.launch {
+            val record = withContext(Dispatchers.IO) {
+                importedStore.listImports().find { it.importId == importId }
+            } ?: return@launch
+            pendingExportImportId = importId
+            runCatching {
+                exportImportedM4aLauncher.launch(importedStore.createSafExportIntent(record))
+            }.onFailure {
+                pendingExportImportId = null
+                uiState = uiState.copy(importStatusMessage = "無法開啟系統儲存選擇器。")
+            }
+        }
+    }
+
+    override fun onDeleteImportedAudio(importId: String) {
+        if (uiState.activePlaybackImportId == importId) {
+            onStopPlayback()
+        }
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                importedStore.deleteImport(importId).getOrDefault(false)
+            }
+            refreshImports()
+            uiState = uiState.copy(
+                importStatusMessage = if (ok) {
+                    "已刪除 App 內匯入副本（原影片與外部匯出檔不受影響）。"
+                } else {
+                    "刪除匯入副本失敗。"
+                }
+            )
+        }
+    }
+
+    override fun onOpenQuickTestGuide() {
+        showQuickTestGuide = true
     }
 
     override fun onRenameRecording(sessionId: String, displayTitle: String) {
@@ -1053,14 +1429,85 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         }
     }
 
-    private fun launchMediaProjectionPrompt(mode: CaptureMode) {
+    private fun launchMediaProjectionPrompt(mode: CaptureMode, enterStandbyOnly: Boolean = false) {
         val manager = getSystemService(MediaProjectionManager::class.java)
         pendingProjectionMode = mode
+        pendingStandbyLaunch = enterStandbyOnly
         try {
             mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
         } catch (_: Exception) {
             pendingProjectionMode = null
+            pendingStandbyLaunch = false
             updateMessage(status = null, error = "無法啟動 MediaProjection 系統授權視窗。")
+        }
+    }
+
+    private fun handleIncomingSharedVideo(intent: Intent?) {
+        val uri = SamsungVideoAudioImporter.extractSingleSharedVideoUri(intent) ?: return
+        if (intent?.getBooleanExtra(DiagnosticCaptureService.EXTRA_OPENED_FROM_STANDBY_NOTIFICATION, false) == true) {
+            selectedTab = AppTab.HOME
+        }
+        intent?.action = null
+        inspectSelectedVideoUri(uri)
+    }
+
+    private fun inspectSelectedVideoUri(uri: Uri) {
+        uiState = uiState.copy(isImportingVideo = true, importStatusMessage = "正在解析選定影片音軌…")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SamsungVideoAudioImporter.inspectTracks(this@MainActivity, uri)
+            }
+            uiState = uiState.copy(isImportingVideo = false)
+            result.onSuccess { tracks ->
+                if (tracks.isEmpty()) {
+                    uiState = uiState.copy(importStatusMessage = "該影片不含音訊軌道（MP4_NO_AUDIO_TRACK）。")
+                } else {
+                    pendingImportUri = uri
+                    pendingImportTracks = tracks
+                    uiState = uiState.copy(importStatusMessage = "已偵測到 ${tracks.size} 條音軌，請選擇要無重編碼匯入的 AAC 音軌。")
+                }
+            }.onFailure { err ->
+                val msg = if (err is ImportException) {
+                    "無法讀取影片（${err.errorCode}）：${err.messageZhTw}"
+                } else {
+                    "無法解析選定影片，請確認檔案未損壞且仍可讀取。"
+                }
+                uiState = uiState.copy(importStatusMessage = msg)
+            }
+        }
+    }
+
+    private fun runSamsungImport(uri: Uri, trackIndex: Int) {
+        uiState = uiState.copy(isImportingVideo = true, importStatusMessage = "正在無重編碼封裝 AAC→M4A…")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SamsungVideoAudioImporter.importAudioTrack(
+                    context = this@MainActivity,
+                    uri = uri,
+                    selectedTrackIndex = trackIndex,
+                    cancelled = AtomicBoolean(false),
+                    onProgress = { pct ->
+                        lifecycleScope.launch(Dispatchers.Main) {
+                            uiState = uiState.copy(importStatusMessage = "正在匯入三星錄影音訊… $pct%")
+                        }
+                    }
+                )
+            }
+            uiState = uiState.copy(isImportingVideo = false)
+            when (result) {
+                is ImportResult.Success -> {
+                    refreshImports()
+                    selectedTab = AppTab.RECORDINGS
+                    uiState = uiState.copy(
+                        importStatusMessage = "匯入完成：${result.record.sourceLabel}（原影片未被修改或刪除）。"
+                    )
+                }
+                is ImportResult.Failure -> {
+                    uiState = uiState.copy(
+                        importStatusMessage = "匯入失敗（${result.errorCode}）：${result.message}"
+                    )
+                }
+            }
         }
     }
 
@@ -1102,11 +1549,15 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         val channelEnabled = channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
         val notifGranted = runtimeNotifGranted && appNotifsEnabled && channelEnabled
         val nlsEnabled = isNotificationListenerEnabled()
+        val candidateChannelEnabled = NlsDiagnostics.isCandidateChannelEnabled(this)
         uiState = uiState.copy(
             permissions = PermissionStatusState(
                 recordAudioGranted = micGranted,
                 postNotificationsGranted = notifGranted,
-                nlsEnabled = nlsEnabled
+                nlsEnabled = nlsEnabled,
+                nlsConnected = NlsDiagnostics.isListenerConnected.value,
+                candidateChannelEnabled = candidateChannelEnabled,
+                recordingChannelEnabled = channelEnabled
             )
         )
     }
@@ -1130,6 +1581,9 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
                 }
             }
         }
+        pendingStandbyLaunch = savedInstanceState.getBoolean(STATE_PENDING_STANDBY_LAUNCH, false)
+        pendingAnonDiagSessionId = savedInstanceState.getString(STATE_PENDING_ANON_DIAG_SESSION)
+        pendingExportImportId = savedInstanceState.getString(STATE_PENDING_EXPORT_IMPORT_ID)
         savedInstanceState.getString(STATE_PENDING_PROJECTION_MODE)?.let { modeName ->
             pendingProjectionMode = runCatching { CaptureMode.valueOf(modeName) }.getOrNull()
         }
@@ -1158,6 +1612,22 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
     private fun refreshData() {
         refreshRules()
         refreshRecordings()
+        refreshImports()
+        refreshNlsDiagnostics()
+    }
+
+    private fun refreshImports() {
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { importedStore.listImports() }.getOrDefault(emptyList())
+            }
+            uiState = uiState.copy(importedRecordings = loaded)
+        }
+    }
+
+    private fun refreshNlsDiagnostics() {
+        val counts = NlsDiagnostics.getCounts(this)
+        uiState = uiState.copy(nlsReasonCounts = counts)
     }
 
     private fun refreshRules() {
@@ -1174,7 +1644,10 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching { repository.listSessions() }.getOrDefault(emptyList())
             }
-            uiState = uiState.copy(recordings = loaded)
+            uiState = uiState.copy(
+                recordings = loaded,
+                lastSessionSummary = loaded.firstOrNull()
+            )
         }
     }
 
@@ -1228,5 +1701,8 @@ class MainActivity : ComponentActivity(), MainUiActions, UpdatePanelActions {
         private const val STATE_VERIFIED_APK_NAME = "verified_apk_name"
         private const val STATE_VERIFIED_APK_SHA256 = "verified_apk_sha256"
         private const val STATE_VERIFIED_APK_VERSION_CODE = "verified_apk_version_code"
+        private const val STATE_PENDING_STANDBY_LAUNCH = "pending_standby_launch"
+        private const val STATE_PENDING_ANON_DIAG_SESSION = "pending_anon_diag_session"
+        private const val STATE_PENDING_EXPORT_IMPORT_ID = "pending_export_import_id"
     }
 }

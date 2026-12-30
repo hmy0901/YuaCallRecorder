@@ -28,8 +28,8 @@ class AppSmokeTest {
 
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
 
-        assertEquals("0.1.0-alpha.1", packageInfo.versionName)
-        assertEquals(10001L, packageInfo.longVersionCode)
+        assertEquals("0.1.0-alpha.2", packageInfo.versionName)
+        assertEquals(10002L, packageInfo.longVersionCode)
 
         val applicationInfo = requireNotNull(packageInfo.applicationInfo)
         assertFalse(

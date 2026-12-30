@@ -187,5 +187,59 @@ data class LiveCaptureState(
     val playbackMetrics: TrackMetrics = TrackMetrics(),
     val provisionalLevel: VerificationLevel = VerificationLevel.UNKNOWN_NEEDS_HEADSET_CHECK,
     val lastError: String? = null,
-    val projectionActive: Boolean = false
+    val projectionActive: Boolean = false,
+    val standbyActive: Boolean = false,
+    val standbyNeedsReauth: Boolean = false,
+    val standbyStopReason: String? = null
 )
+
+/**
+ * Source category for Route C (Samsung Screen Recording manual import).
+ * Always labeled honestly as a mixed/imported audio track, never Level 1 dual-track digital.
+ */
+data class ImportedAudioTrackInfo(
+    val trackIndex: Int,
+    val mimeType: String,
+    val sampleRateHz: Int,
+    val channels: Int,
+    val durationUs: Long,
+    val supportedForLosslessM4a: Boolean,
+    val unsupportedReason: String? = null
+)
+
+data class ImportedAudioRecord(
+    val importId: String,
+    val displayTitle: String,
+    val fileName: String,
+    val sourceLabel: String = "三星錄影匯入／混合音軌",
+    val originalTrackIndex: Int,
+    val mimeType: String,
+    val sampleRateHz: Int,
+    val channels: Int,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val sha256: String,
+    val importedAtUtc: String
+)
+
+enum class NlsReasonCode(val wireName: String, val labelZhTw: String) {
+    IGNORED_NOT_LINE("IGNORED_NOT_LINE", "非 LINE 通知"),
+    PROMPT_DISABLED("PROMPT_DISABLED", "候選提醒目前關閉"),
+    NO_POST_NOTIF_PERM("NO_POST_NOTIF_PERM", "缺少通知權限"),
+    APP_NOTIFICATIONS_DISABLED("APP_NOTIFICATIONS_DISABLED", "App 通知總開關關閉"),
+    CHANNEL_BLOCKED("CHANNEL_BLOCKED", "候選通知頻道已被關閉"),
+    GROUP_SUMMARY("GROUP_SUMMARY", "群組摘要通知"),
+    MISSING_EXTRAS("MISSING_EXTRAS", "通知無可用 extras"),
+    MISSING_CALL_CATEGORY("MISSING_CALL_CATEGORY", "非通話類別通知"),
+    NOT_CALL_STYLE("NOT_CALL_STYLE", "非 CallStyle 通知樣式"),
+    UNSUPPORTED_API_LEVEL("UNSUPPORTED_API_LEVEL", "系統低於 API 34"),
+    NOT_INCOMING_CALL_TYPE("NOT_INCOMING_CALL_TYPE", "非明確來電型別"),
+    MISSING_CALL_PERSON("MISSING_CALL_PERSON", "缺少來電聯絡人欄位"),
+    AMBIGUOUS_PEOPLE("AMBIGUOUS_PEOPLE", "多人或身份欄位不一致"),
+    MASKED_OR_MISSING_IDENTITY("MASKED_OR_MISSING_IDENTITY", "聯絡人身份被遮罩或空白"),
+    NO_EXACT_RULE("NO_EXACT_RULE", "未符合任何指定規則"),
+    DIRECTION_DISABLED("DIRECTION_DISABLED", "該規則未啟用來電提醒"),
+    AMBIGUOUS_RULE_MATCH("AMBIGUOUS_RULE_MATCH", "同名或多筆規則衝突"),
+    PROCESSING_ERROR("PROCESSING_ERROR", "通知處理例外"),
+    RULE_MATCHED_POSTED("RULE_MATCHED_POSTED", "命中規則並已送出提示通知")
+}

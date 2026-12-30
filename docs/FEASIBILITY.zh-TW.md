@@ -123,3 +123,40 @@
 2. **LINE 通知實際欄位與穩定性**：正式安裝套件 ID（候選 `jp.naver.line.android`）及不同語言/隱私設定下 `CallStyle`/`Person` 是否出現。
 3. **產品授權條款**：待使用者明確選擇（目前未新增 `LICENSE`）。
 4. **GitHub repo 與 release 簽章**：待使用者決定是否建立遠端 repo 及正式簽章金鑰管理策略。
+
+---
+
+## 7. Alpha.2 最新證據與路線更新（2026-12-30）
+
+> 本節為 Alpha.2 增量更新，保留上述 P0 研究脈絡與 Alpha.1 歷史紀錄不變。完整分項報告、交叉審查與公開來源見 [ALPHA2-RESEARCH.zh-TW.md](ALPHA2-RESEARCH.zh-TW.md)（及 `docs/research/alpha2-a-android-standby.md`、`alpha2-b-samsung-recorder.md`、`alpha2-c-rules-consent-ux.md`、`alpha2-d-oss-tests.md`）。Alpha.2 快速實機測試見 [ALPHA2-QUICK-TEST.zh-TW.md](ALPHA2-QUICK-TEST.zh-TW.md)；完整測試矩陣更新見 [DEVICE-TEST.zh-TW.md](DEVICE-TEST.zh-TW.md) 第 9 節。
+
+在 Alpha.2 目標裝置（S25 Ultra，One UI 7／8，Android 15／16）與合規紅線（免 Root／ADB／Shizuku、不降 `targetSdk = 36`、不使用 hidden API／反射／注入／無障礙代點、不背景靜默啟動 FGS、不常駐讀取麥克風或預錄），四條路線最終判定如下：
+
+| 路線 | 說明 | Alpha.2 狀態 | 核心證據與限制 |
+| :---: | :--- | :---: | :--- |
+| **路線 A** | 公開純音訊 API（`AudioPlaybackCapture` + `AudioRecord`）取得 LINE Level 1 真正雙向數位音訊 | **`BLOCKED`** | 官方規範與 AOSP `AudioService.java`／`AudioPolicyMix.cpp` 封鎖 `USAGE_VOICE_COMMUNICATION`；`AudioPolicyService.cpp` 於 `MODE_IN_COMMUNICATION` 下優先保護通話方、可能靜音第三方 `MIC`（`isClientSilenced() == true`）。Alpha.2 保留並修復診斷、雙軌獨立播放與錯誤回報，供實機確認失敗根因，不再把此路線當作可承諾功能。 |
+| **路線 B** | 一般第三方 App 呼叫三星原廠螢幕錄影／通話錄音官方公開介面（具逐次授權 UI） | **`BLOCKED`** | 查核 Samsung Developers、One UI、Galaxy Store、Knox SDK（`signature`／DO・PO 管理政策）與 Android 公開 Intent/API，查無同時符合「一般第三方可呼叫＋逐次授權 UI＋S25 Ultra LINE 音訊契約」的公開介面。不實作未公開或受保護元件調用；日後三星若公開正式契約再重開驗證。 |
+| **路線 C** | 使用者手動啟動三星原廠錄影 → 選取或分享單一 MP4 → App 本地 `MediaExtractor` + `MediaMuxer` 無重編碼 AAC→M4A | **`IMPLEMENTABLE_UNVERIFIED`** | 公開 API 完整、零新增原生依賴、與 `AGPL-3.0-only` 相容、免相簿／外部儲存權限。成品一律標示 **「三星錄影匯入／混合音軌」**，絕不冒充 Level 1 雙向數位軌；原影片唯讀保留。已安排 P1 實作，尚待 S25 Ultra 原始 MP4 端到端驗收（多軌、非 AAC、取消、SAF 失敗等，見 DEVICE-TEST 9.2／C01–C08）。 |
+| **路線 D** | 在單一存活且使用者已授權的 `MediaProjection`（不呼叫 `createVirtualDisplay()`）內維持「零採集可見待命」，減少重複系統彈窗 | **`IMPLEMENTABLE_UNVERIFIED`** | 跨 AOSP 14／15／16／`main` 核實：`AudioService.canProjectAudio()` 僅檢查 `isCurrentProjection()` 與 `projection.canProjectAudio()`，不走 `VirtualDisplay` 之 5 分鐘逾時 `isValid()`；`AudioRecord.release()` 亦不停用投影。已安排 P1 實作，尚待 S25 Ultra 實測鎖屏、狀態列晶片停止與亮屏待命 >5 分鐘再錄（見 DEVICE-TEST 9.1／D01–D06）。 |
+
+### 7.1 `E1-AOSP` 與 `E1-DOC`：可見待命證據等級區別
+
+路線 D 的可行性依據屬 **`E1-AOSP`（AOSP 內部實作行為）**，而非 **`E1-DOC`（Android 公開 SDK／官方文件長期承諾的契約）**：
+
+- **`E1-AOSP`**：可從 AOSP 原始碼追蹤其實作路徑，例如 `AudioService.canProjectAudio()` 不檢查 `VirtualDisplay` 存活、`MediaProjectionStopController` 對無 `VirtualDisplay` 的內部豁免，以及 `AudioRecord.release()` 不終止投影。這支持「零採集可見待命可能可行」，但 OEM 可修改或分支差異可能改變行為，不能視為正式 API 保證。
+- **`E1-DOC`**：公開文件並未承諾「無 `VirtualDisplay` 的投影可跨鎖屏或永久存活」或「單一授權可重複使用多輪錄音」。因此 Alpha.2 必須以**可見通知＋可停止待命＋收到 `onStop()` 即標示需重新授權**呈現，並把實機結果（含超過 5 分鐘、鎖屏、晶片停止）列為待驗收；不得在行銷或 UI 宣稱已永久免除系統授權。
+
+### 7.2 三星原廠錄影使用者初步回饋與證據邊界
+
+- **已知觀察**：使用者回報在自己的 Galaxy S25 Ultra 上，三星原廠螢幕錄影曾錄到 LINE 通話中自己與對方的聲音。此為 **`VERIFIED`（限當次使用者實機聽感）** 的第一手觀察。
+- **證據邊界**：當時未記錄 One UI／韌體版本、出聲路由（耳機／聽筒／擴音）、三星錄影音源選項（「媒體」或「媒體與麥克風」），亦未查驗原始 MP4 的音軌數、聲道與編碼。因此：
+  1. 尚不能判定聲音來自原廠特權系統擷取、LINE 播放符合某種擷取政策、麥克風聲學耦合，或混合音軌。
+  2. 不能外推為分離的雙向數位軌，更不能外推為一般第三方 App 具備同等能力（路線 A 仍為 `BLOCKED`）。
+  3. 需以 Alpha.2 的 5 分鐘 6 段對照（Q2／H10）與原始 MP4 逐音軌查驗（C08）補足證據；在完成前，僅能陳述「三星原廠錄影在該次實測可錄得雙方聲音」，不得宣稱其機制或 Level 1。
+
+### 7.3 Alpha.2 伴隨修正與文件更新
+
+- **匿名診斷報告分離**：新增獨立於 `DiagnosticZip` 的 strict allowlist 匿名診斷 JSON（不含音訊、姓名、通知原文、`ruleId`、`sessionId`、路徑等），供安全回報。
+- **文件修正**：`DEVICE-TEST.zh-TW.md` 第 4.3 節 S09 已更新——本 App 自 Alpha.2 起含 `INTERNET` 權限，但僅用於公開 GitHub Release OTA 更新檢查與下載，錄音永不上傳且 `usesCleartextTraffic="false"`。
+- **App 圖示**：補上原創 Adaptive App Icon（深海藍底＋雙軌聲波／圓盾麥克風，白與淺藍；含 `ic_launcher`、`ic_launcher_round` 與 Android 13+ `<monochrome>`），消除 `MissingApplicationIcon` Lint 警告，不使用任何 LINE 品牌元素。
+- **版本與動態顯示**：基準提升至 `v0.1.0-alpha.2`（`versionCode = 10002`），更新 UI 改讀 `BuildConfig.VERSION_NAME`／`VERSION_CODE`，並以 Q0／A21 驗收 `10001 → 10002` 原地升級保留資料。
